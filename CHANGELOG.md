@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.3-alpha.3
+
+- Use the native DSH `subagents.selectModel` API for descendant model switches, including inactive continuable subagents. Switching does not wake the subagent.
+- Keep Host route authorization, root-only target selection and visual aliases.
+
 ## 0.2.3-alpha.2
 
 - Align plugin and all DSH packages exactly to 0.2.3-alpha.2; Cordis `~4.2.0-alpha.1` and plugin loader `~1.2.0-alpha.1`, matching the Host.

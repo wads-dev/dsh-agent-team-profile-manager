@@ -1,4 +1,4 @@
-/** DSH 0.2.3-alpha.2 Session panel section listing display aliases. Native catalog, navigation and transport stay upstream-owned. */
+/** DSH 0.2.3-alpha.3 Session panel section listing display aliases. Native catalog, navigation and transport stay upstream-owned. */
 window.__ModuleLoader__.load({
   id: 'dsh-agent-team-profile-manager',
   factory: require => {

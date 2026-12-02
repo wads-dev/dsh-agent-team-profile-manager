@@ -1,61 +1,15 @@
 // Adapted from upstream MIT test-session-query.ts. See NOTICE.
-/** Minimal concrete Session query for Agent Team continuation tests. */
+import SessionQueryEngine from '@deepseek-ai/dsh-session-query';
 
-import { SessionLogOffset } from '@deepseek-ai/dsh-session'
-
-import SessionQueryEngine from '@deepseek-ai/dsh-session-query'
-
-
-/** Undisposable immutable cut over one session's header and events. */
-function cut(
-  source                     ,
-  header               ,
-  events                         ,
-  projections,
-)                     {
-  const lease = ()                     => ({
-    source,
-    header,
-    inheritedEventCount: SessionLogOffset(0),
-    events,
-    projections,
-    cursor: events.at(-1)?.seq ?? -1,
-    retain: lease,
-    [Symbol.dispose]: () => {},
-  })
-  return lease()
-}
-
-/** Session query implementation whose search faces are outside these tests. */
+/** Use the real observation engine, without configuring a search index. */
 export class TestSessionQuery extends SessionQueryEngine {
-  static          inject = ['sessions', 'sessionPersistence', 'sessionProjections']
+  static inject = ['sessions', 'sessionPersistence', 'sessionProjections'];
 
-  /** Live-preferred observation backed directly by a short-lived persistence read handle. */
-           async observeSession(
-    sessionId           ,
-    options                            = {},
-  )                              {
-    const live = this.ctx.sessions.get(sessionId)
-    if (live !== undefined) return cut('live', live.header, live.snapshotEvents(), this.ctx.sessionProjections.snapshot(live))
-    const handle = await this.ctx.sessionPersistence.open(
-      sessionId,
-      'read',
-      options.signal === undefined ? {} : { signal: options.signal },
-    )
-    try {
-      const events = (await handle.read(0, undefined, options.signal === undefined ? {} : { signal: options.signal })).events;
-      const projections = this.ctx.sessionProjections.restore({}, events, SessionLogOffset(0), handle.header, SessionLogOffset(0)).snapshot;
-      return cut('prepared', handle.header, events, projections)
-    } finally {
-      await handle.close()
-    }
+  searchSessions() {
+    return Promise.reject(new Error('session search is not configured in this test'));
   }
 
-           searchSessions()                 {
-    return Promise.reject(new Error('session search is not configured in this test'))
-  }
-
-           searchEvents()                 {
-    return Promise.reject(new Error('event search is not configured in this test'))
+  searchEvents() {
+    return Promise.reject(new Error('event search is not configured in this test'));
   }
 }

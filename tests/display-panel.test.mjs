@@ -4,15 +4,29 @@ import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 import React from 'react';
 import * as jsx from 'react/jsx-runtime';
-import * as ReactDOM from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { JSDOM } from 'jsdom';
-import { SlotCore } from '@deepseek-ai/dsh-client-ui-slots';
 import * as clientStore from '@deepseek-ai/dsh-client-store';
 
 const section = 'conversation.session.panel.section';
 
-test('0.2.3-alpha.2 alias section joins the official Session panel beside native subagents without replacing navigation', async t => {
+// Alpha.3 exposes its client exports through the browser module loader, not the Host entry.
+async function loadClientBundle(entry, modules = {}) {
+  const url = new URL(entry, import.meta.url);
+  let result;
+  vm.runInNewContext(await readFile(url, 'utf8'), {
+    window: { __ModuleLoader__: { load: ({ factory }) => {
+      result = factory(name => {
+        assert.ok(Object.hasOwn(modules, name), `Declared browser module: ${name}`);
+        return modules[name];
+      });
+    } } },
+    document, getComputedStyle, setTimeout, clearTimeout, queueMicrotask, console, URLSearchParams,
+  }, { filename: url.pathname });
+  return result;
+}
+
+test('0.2.3-alpha.3 alias section joins the official Session panel beside native subagents without replacing navigation', async t => {
   const dom = new JSDOM('<html><head></head><body><div id="root"></div></body></html>', { url: 'http://localhost' });
   const globals = ['window', 'document', 'HTMLElement', 'getComputedStyle', 'IS_REACT_ACT_ENVIRONMENT'];
   const previous = Object.fromEntries(globals.map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
@@ -27,7 +41,9 @@ test('0.2.3-alpha.2 alias section joins the official Session panel beside native
     }
   });
   root = createRoot(document.getElementById('root'));
+  const { SlotCore } = await loadClientBundle(import.meta.resolve('@deepseek-ai/dsh-client-ui-slots/client'));
   const slots = new SlotCore();
+  // Mirror the upstream slot declarations; leave dispatch and validation to the real SlotCore.
   slots.register({ name: 'root', children: {
     [section]: { kind: 'list', scope: 'session' },
     'conversation.session.panel.section.actions': { kind: 'keyed', scope: 'session' },
@@ -57,29 +73,24 @@ test('0.2.3-alpha.2 alias section joins the official Session panel beside native
     uiWorkspace: { openSession: address => calls.push(address) }, sidebarRight: { openResource: () => {} },
     sessions: { refreshProjections: async () => {}, list: { getSnapshot: () => state } },
   };
-  const MenuSurface = React.forwardRef(({ children, ...props }, ref) => React.createElement('div', { ...props, ref }, children));
+  // Visual primitives are not under test; keep the catalog's actual interactive row.
   const passthrough = ({ children }) => children ?? null;
-  const primitives = new Proxy({ MenuSurface, Tooltip: passthrough, HoverCardGroup: passthrough, HoverCard: ({ anchor, children }) => anchor ?? children ?? null },
-    { get: (object, key) => object[key] ?? passthrough });
-  const modules = { react: React, 'react/jsx-runtime': jsx, 'react-dom': ReactDOM,
-    '@deepseek-ai/dsh-client-ui-primitives': primitives, '@deepseek-ai/dsh-client-store': clientStore };
-  async function load(path) {
-    let result;
-    vm.runInNewContext(await readFile(new URL(path, import.meta.url), 'utf8'), {
-      window: { __ModuleLoader__: { load: spec => { result = spec.factory(name => {
-        assert.ok(modules[name], 'declared browser module: ' + name); return modules[name];
-      }); } } }, document, getComputedStyle, setTimeout, clearTimeout, queueMicrotask, console, URLSearchParams,
-    });
-    return result;
-  }
-  const upstream = await load('../node_modules/@deepseek-ai/dsh-client-ui-subagent/lib/client.js');
+  const noIcon = () => null;
+  const primitives = {
+    Tooltip: passthrough, HoverCardGroup: passthrough, HoverCard: ({ anchor }) => anchor,
+    IconCheckOutlineRegular: noIcon, IconChevronRightOutlineRegular: noIcon, StateDot: noIcon,
+  };
+  const modules = { react: React, 'react/jsx-runtime': jsx,
+    '@deepseek-ai/dsh-client-ui-primitives/client': primitives, '@deepseek-ai/dsh-client-store': clientStore };
+  const upstream = await loadClientBundle(import.meta.resolve('@deepseek-ai/dsh-client-ui-subagent/client'), modules);
   upstream.apply(ctx);
   const byId = id => slots.entriesOfSlot(section).find(entry => entry.options.id === id);
   const native = byId('subagents');
   assert.ok(native, 'native subagents section registered');
   assert.equal(native.options.order, 200);
+  assert.equal(native.options.label(), 'Subagents');
   const nativeCount = slots.entriesOfSlot(section).length;
-  const aliases = await load('../lib/client.js');
+  const aliases = await loadClientBundle('../lib/client.js', modules);
   const ownDisposersStart = disposers.length;
   aliases.apply(ctx);
   const own = byId('agent-team-profile-aliases');
@@ -87,19 +98,21 @@ test('0.2.3-alpha.2 alias section joins the official Session panel beside native
   assert.equal(own.options.order, 210, 'after subagents (200), before shared tasks (250)');
   assert.equal(own.options.label(), 'Display aliases');
   assert.equal(slots.entriesOfSlot(section).length, nativeCount + 1);
-  assert.equal(byId('subagents').component, native.component, 'native section unchanged');
+  assert.equal(byId('subagents'), native, 'native registration unchanged');
+  const entries = slots.entriesOfSlot(section);
+  assert.ok(entries.indexOf(native) < entries.indexOf(own), 'registry orders aliases after native subagents');
   const standard = () => ({ sessionId: 'lead', useSessions: selector => selector(state),
     useSessionStatus: selector => selector(new Map()), dismissOverlay: () => {} });
-  const nativeStore = native.options.store;
-  const nativeProps = () => ({ ...standard(), ...native.inject('lead'), t: ctx.locale.bind(native.options.locale),
+  const nativeProps = () => ({ ...standard(), ...native.inject('lead'), t: ctx.locale.bind(native.locale),
     useStore: selector => selector({ unfolded: false }), actions: { unfoldedSet: () => {} }, renderFactorySlot: () => null });
   const render = () => React.createElement(React.Fragment, null,
     React.createElement(native.component, nativeProps()),
-    React.createElement(own.component, { ...standard(), t: ctx.locale.bind(own.options.locale) }));
+    React.createElement(own.component, { ...standard(), t: ctx.locale.bind(own.locale) }));
   await React.act(async () => root.render(render()));
   const panel = () => document.querySelector('[data-agent-team-aliases]');
   assert.ok(document.querySelector('[data-subagents-section]'), 'native section renders');
   assert.ok(panel().textContent.includes('Backend — Revisão'));
+  assert.match(panel().textContent, /Visual labels only/, 'section receives its registered locale copy');
   assert.ok(panel().textContent.includes('backend · child'));
   assert.equal(panel().textContent.includes('Not in catalog'), false);
   assert.equal(panel().querySelectorAll('button,a').length, 0, 'alias section does not claim native navigation');
@@ -122,5 +135,4 @@ test('0.2.3-alpha.2 alias section joins the official Session panel beside native
   assert.equal(byId('subagents').component, native.component);
   assert.equal(dictionaries.has('agent-team-profile-aliases'), false);
   for (const dispose of disposers.reverse()) dispose?.();
-  void nativeStore;
 });

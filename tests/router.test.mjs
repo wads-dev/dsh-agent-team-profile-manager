@@ -67,6 +67,10 @@ test('runtime aliases and model route survive complete host restart',async t=>{
  await f.ctx.sessions.flush(f.lead.session);await f.ctx.sessions.flush(child.agent.session);await f.ctx.fiber.dispose();
  const second=await setup(t,[textResponse('resumed history'),textResponse('settled notice')],{root:f.root,resume:true});
  assert.equal(second.ctx.sessionProjections.snapshot(second.lead.session).values.agentTeamDisplayNames[child.id],'Persisted alias');
+ assert.equal(second.ctx.agents.get(child.id),undefined);
+ const switched=await second.call(second.lead,'switch_teammate_model',{teammate:'worker',provider:'two',model:'B',reasoning_effort:'high'});
+ assert.equal(switched.current.model,'A');assert.equal(switched.next.model,'B');assert.equal(switched.next.reasoning_effort,'high');
+ assert.equal(second.ctx.agents.get(child.id),undefined);assert.equal(second.adapter.requests.length,0);
  await second.ctx.subagents.sendMessage(second.lead,child.id,[{type:'text',text:'Resume same child'}],{signal});
  await until(()=>second.adapter.requests.length>=1);assert.equal(second.adapter.requests[0].model,'B');assert.equal(second.adapter.requests[0].sessionId,child.id);assert.match(JSON.stringify(second.adapter.requests[0].messages),/First task/);
 });

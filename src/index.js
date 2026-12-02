@@ -1,10 +1,10 @@
 import { defineTool } from '@deepseek-ai/dsh-tools';
-import { assertCompatibility } from './compatibility/dsh-0.2.3-alpha.2.js';
+import { assertCompatibility } from './compatibility/dsh-0.2.3-alpha.3.js';
 import { displayNamesProjection, normalizeDisplayName } from './display-names/state.js';
 import { infoSchema, switchSchema, listSchema, jsonOutput } from './tools/schemas.js';
 import { ModelRouter } from './routing/model-router.js';
 export const name = 'agent-team-profile-manager';
-export const inject = ['agents', 'sessions', 'agentTeams', 'subagents', 'tools', 'llm', 'systemPrompt', 'sessionProjections'];
+export const inject = ['agents', 'sessions', 'agentTeams', 'subagents', 'tools', 'llm', 'systemPrompt', 'sessionProjections', 'sessionQuery'];
 const routeFields = {
   provider: { type: 'string', required: true }, model: { type: 'string', required: true },
   reasoning_effort: { type: 'string' },
@@ -30,17 +30,15 @@ export async function apply(ctx) {
     const disposers = [];
     const register = (toolName, description, parameters, execute) => disposers.push(agent.ctx.tools.register(defineTool({ name: toolName, description, parameters, output: jsonOutput(toolName === 'list_models' ? listSchema : toolName === 'get_current_model' ? infoSchema : switchSchema), execute })));
     register('get_current_model', 'Read current, pending and next model route for this agent.', {}, async (_args, exec) => router.info(exec.agent));
-    register('switch_model', 'Select this agent model for the next step; does not interrupt current inference.', routeFields, (args, exec) => router.switch(exec.agent, exec.agent, args, exec.signal));
-    register('switch_teammate_model', 'Tree root only: switch a loaded descendant model at the next step. Target is a stable name from list_agents.', { teammate: {type:'string',required:true}, ...routeFields }, async (args, exec) => {
+    register('switch_model', 'Select this agent model for the next step; does not interrupt current inference.', routeFields, (args, exec) => router.switchSelf(exec.agent, args, exec.signal));
+    register('switch_teammate_model', 'Tree root only: switch a continuable descendant model (including inactive sessions) at the next step. Target is a stable name from list_agents.', { teammate: {type:'string',required:true}, ...routeFields }, async (args, exec) => {
       const target = await resolveTarget(exec.agent, args.teammate, exec.signal);
       if (target.id === exec.agent.id) throw new Error('Use switch_model for the root agent');
-      const live = ctx.agents.get(target.id);
-      if (!live) throw new Error('Agent is unloaded; resume it before switching models');
-      return router.switch(exec.agent, live, args, exec.signal);
+      return router.switchDescendant(exec.agent, target.id, args, exec.signal);
     });
     disposers.push(agent.ctx.tools.register(defineTool({
       name:'set_teammate_display_name', isConcurrencySafe:()=>false,
-      description:'Tree root only: record a durable display alias for a reachable agent. The complementary catalog footer shows aliases; native navigation labels and tool targets remain unchanged.',
+      description:'Tree root only: record a durable display alias for a reachable agent. The Session panel shows aliases; native navigation labels and tool targets remain unchanged.',
       parameters:{target:{type:'string',required:true},display_name:{oneOf:[{type:'string'},{type:'null'}],required:true}},
       output:jsonOutput({type:'object',additionalProperties:false,properties:{target:{type:'string',required:true},session:{type:'string',required:true},display_name:{type:'string',required:true},changed:{type:'boolean',required:true},displayNames:{type:'json',required:true},aliasOperation:{type:'json',required:true}}}),
       async execute(args, exec) {
