@@ -18,6 +18,7 @@ import * as Router from '../lib/index.js';
 import { SessionId } from '@deepseek-ai/dsh-session';
 import { MockAdapter } from './adapter.mjs';
 import { TestSessionQuery } from './query.mjs';
+import { createAgent } from './create-agent.mjs';
 export const signal = new AbortController().signal;
 export async function until(predicate) {
   for (let i=0;i<500;i++) { if (await predicate()) return; await new Promise(resolve=>setTimeout(resolve,10)); }
@@ -28,7 +29,7 @@ export async function setup(t, script, options={}) {
   await mountAgentLoopTestDependencies(ctx);
   const root=options.root ?? await mkdtemp(join(tmpdir(),'profile-rc2-'));
   await ctx.plugin(Persistence,{root}); await ctx.plugin(TestSessionQuery);
-  await ctx.plugin(AgentLoop,{agents:[]}); await ctx.plugin(FsLocal);
+  await ctx.plugin(AgentLoop,{}); await ctx.plugin(FsLocal);
   await ctx.plugin(WorkingDirectory,{defaultDirectory:root});
   await ctx.plugin(Subagents); await ctx.plugin(Spawn,{providerName:'spawn'}); await ctx.plugin(Fork,{providerName:'fork'});
   await ctx.plugin(Teams,{defaultEnabled:true});
@@ -41,7 +42,7 @@ export async function setup(t, script, options={}) {
   ctx.llm.registerAdapter(['one','two'],adapter);
   const fiber=await ctx.plugin(Router);
   const handle=options.resume ? await ctx.agents.resume({resumeSessionId:SessionId('lead'),agentOptions:{provider:'one',model:'A'}}) : undefined;
-  const lead=handle?.agent ?? await ctx.agentLoop.create(SessionId('lead'),{provider:'one',model:'A'});
+  const lead=handle?.agent ?? await createAgent(ctx,SessionId('lead'),{provider:'one',model:'A'});
   let seq=0;
   const dispatch=async(agent,name,args,{record=false,callSignal=signal}={})=>{
     const batch=await ctx.tools.execute({agent,signal:callSignal,...(record?{log:{turn:0,step:0}}:{}),calls:[{type:'tool-call',id:'call-'+(++seq),name,arguments:JSON.stringify(args)}]});

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.0-rc.1
+
+- One package now supports DSH 0.2.3-alpha.3 through 0.4.0-rc.1 (12 releases), each validated with `npm run test:matrix`. The guard accepts only that list and rejects mixed installations.
+- No change to the tools or to their behaviour. The display alias section works with the Session panel of every supported release.
+- Removed the unused per-version compatibility modules.
+
 ## 0.2.3-alpha.3
 
 - Use the native DSH `subagents.selectModel` API for descendant model switches, including inactive continuable subagents. Switching does not wake the subagent.

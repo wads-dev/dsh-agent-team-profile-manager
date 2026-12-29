@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-test('release declares actual browser entry and exact plugin and DSH peer versions',async()=>{
+test('release declares actual browser entry and the supported DSH versions',async()=>{
  const pkg=JSON.parse(await readFile(new URL('../package.json',import.meta.url),'utf8'));
  assert.equal(pkg.exports['./client'],'./lib/client.js');assert.equal(pkg.dsh.client.platform,'web');
  const browser=await readFile(new URL('../lib/client.js',import.meta.url),'utf8');
@@ -16,20 +16,23 @@ test('release declares actual browser entry and exact plugin and DSH peer versio
  assert.ok(patch.includes('name: '+pkg.name));
  const host=await import('../lib/index.js');
  assert.equal(host.name,'agent-team-profile-manager');
- assert.equal(pkg.version,'0.2.3-alpha.3');
- const dshVersion=pkg.version;
- for(const section of ['peerDependencies','devDependencies'])for(const [name,version] of Object.entries(pkg[section]))if(name.startsWith('@deepseek-ai/dsh-'))assert.equal(version,dshVersion,name);
- assert.equal(pkg.peerDependencies['@deepseek-ai/cordis'],'~4.2.0-alpha.2');
- assert.equal(pkg.devDependencies['@deepseek-ai/cordis-plugin-loader'],'~1.2.0-alpha.2');
+ const {SUPPORTED_DSH_VERSIONS}=await import('../lib/compatibility.js');
+ const newest=SUPPORTED_DSH_VERSIONS.at(-1),range=SUPPORTED_DSH_VERSIONS.join(' || ');
+ assert.equal(pkg.version,newest);
+ for(const [section,expected] of [['peerDependencies',range],['devDependencies',newest]])for(const [name,version] of Object.entries(pkg[section]))if(name.startsWith('@deepseek-ai/dsh-'))assert.equal(version,expected,name);
  const lock=JSON.parse(await readFile(new URL('../package-lock.json',import.meta.url),'utf8'));
  assert.equal(lock.version,pkg.version);
  assert.equal(lock.packages[''].version,pkg.version);
- for(const section of ['peerDependencies','devDependencies'])for(const name of Object.keys(pkg[section]))if(name.startsWith('@deepseek-ai/dsh-'))assert.equal(lock.packages['node_modules/'+name]?.version,dshVersion,name);
- const compatibility=await readFile(new URL('../lib/compatibility/dsh-0.2.3-alpha.3.js',import.meta.url),'utf8');
- assert.ok(compatibility.includes("const EXPECTED = '"+dshVersion+"';"));
+ for(const name of Object.keys(pkg.devDependencies))if(name.startsWith('@deepseek-ai/dsh-'))assert.equal(lock.packages['node_modules/'+name]?.version,newest,name);
  assert.ok(pkg.scripts.prepack.includes('npm test'));
- const upstream=JSON.parse(await readFile(new URL('../node_modules/@deepseek-ai/dsh-client-ui-agent-team/package.json',import.meta.url),'utf8'));
- assert.equal(upstream.version,pkg.version);
  assert.ok(pkg.dsh.client.inject.includes('@deepseek-ai/dsh-client-ui-subagent'));
  assert.ok(!patch.includes('disabled: true'));
+});
+test('guard accepts every supported DSH and fails closed otherwise',async()=>{
+ const {assertCompatibility,SUPPORTED_DSH_VERSIONS}=await import('../lib/compatibility.js');
+ const ctx=new Proxy({},{get:()=>new Proxy({},{get:()=>()=>{}})});
+ for(const version of SUPPORTED_DSH_VERSIONS)assertCompatibility(ctx,()=>version);
+ assert.throws(()=>assertCompatibility(ctx,()=>'0.4.0'),/does not support DSH 0\.4\.0/);
+ assert.throws(()=>assertCompatibility(ctx,pkg=>pkg==='llm'?'0.3.0-rc.5':'0.4.0-rc.1'),/mixed DSH versions/);
+ assert.throws(()=>assertCompatibility({},()=>'0.4.0-rc.1'),/Missing DSH API/);
 });

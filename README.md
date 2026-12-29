@@ -1,6 +1,8 @@
 # dsh-agent-team-profile-manager
 
-For DSH **`0.2.3-alpha.3` only**. Validated with automated integration tests; live-profile and real-provider verification remain pending. See [verification](docs/VERIFICATION.md).
+Supports DSH **0.2.3-alpha.3, 0.2.3-alpha.4, 0.3.0-alpha.1, 0.3.0-rc.1 to rc.5, 0.4.0-alpha.1 to alpha.3 and 0.4.0-rc.1** with one package. Each release is validated by automated integration tests (`npm run test:matrix`); live-profile and real-provider verification remain pending. See [verification](docs/VERIFICATION.md).
+
+Native DSH can choose a subagent model at creation, but gives agents no tool to change it, or to name it differently, afterwards. This plugin adds those tools.
 
 ## Current scope
 
@@ -25,13 +27,14 @@ npm ci --ignore-scripts
 npm run check:versions
 npm run build
 npm test
+npm run test:matrix   # every supported DSH release, each in an isolated temporary install
 ```
 
-Tests use actual 0.2.3-alpha.3 AgentLoop, subagent providers, native tool execution and JSONL storage with keyless scripted LLM adapters. The browser test mounts the real upstream catalog with fixture primitives/renderer. Live-profile and real-provider verification remain pending.
+Tests use the real DSH AgentLoop, subagent providers, native tool execution and JSONL storage with keyless scripted LLM adapters. The alias section is tested against the real slot registry with a fixture panel owner.
 
 ## Version and release rules
 
-**The plugin version and all declared DSH dependency versions must match exactly.** CI and the manual publish workflow run `npm run check:versions`. Never invent a plugin-only next prerelease to fix a publishing mistake.
+**The plugin version is the newest supported DSH version.** `SUPPORTED_DSH_VERSIONS` in [`src/compatibility.js`](src/compatibility.js) is the only source of the supported list: peer dependencies name each of them exactly, and the plugin refuses to start on any other or on a mixed installation. Add a version only after its matrix run passes. CI and the publish workflow run `npm run check:versions`.
 
 Every publication uses npm **`latest`**, including alpha and RC versions, through GitHub Actions OIDC/provenance without an npm token. Publication requires explicit human approval.
 
